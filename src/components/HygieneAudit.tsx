@@ -1,19 +1,10 @@
 import React, { useState } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  Database,
-  FileSpreadsheet,
-  FileWarning,
-  ShieldAlert,
-  Trash2,
-  Upload,
-} from 'lucide-react';
+import { Trash2, Upload } from 'lucide-react';
 import { runPcgeSimulation, SimulatorCategory } from '../data/rulesEngine';
 import { MarketName, PaymentMethodName, ShippingModeName } from '../data/groundTruth';
 
 interface DataTrap {
-  id: string;
+  index: string;
   title: string;
   severity: 'Critical' | 'Structural' | 'Governance';
   symptom: string;
@@ -24,18 +15,18 @@ interface DataTrap {
 
 const DATA_TRAPS: DataTrap[] = [
   {
-    id: 'Trap 1',
+    index: '01',
     title: 'Granularity Inflation (Order-Item vs. Order Level)',
     severity: 'Critical',
     symptom: '180,519 raw rows repeat Order IDs up to 5 times for multi-item baskets.',
     rootCause:
       'Naive row-level aggregation double-counts delivery status and late rates on multi-SKU orders.',
     remediation:
-      'Deduplicated by unique Order Id into 65,752 distinct orders (62,897 active fulfillable; 2,855 excluded Canceled/Fraud) while preserving 172,765 active rows strictly for SKU/category margin math.',
+      'Deduplicated by unique Order Id into 65,752 distinct orders (62,897 active fulfillable; 2,855 excluded Canceled/Fraud) while keeping 172,765 active rows strictly for SKU margin math.',
     impactMetric: '180,519 rows -> 65,752 unique orders',
   },
   {
-    id: 'Trap 2',
+    index: '02',
     title: 'Corrupted Strings & Symbolic Placeholders Recovered',
     severity: 'Structural',
     symptom:
@@ -43,11 +34,11 @@ const DATA_TRAPS: DataTrap[] = [
     rootCause:
       'Controlled competition data-quality injections across transactional text and numeric fields.',
     remediation:
-      'Normalized 107,752 Standard Class item rows, stripped "$" from 14,442 Sales strings, deterministically reconstructed 128 "###??@@" scheduled shipping rows from Shipping Mode, and restored canonical Category, Department, Product, and Customer Segment labels.',
-    impactMetric: '100% valid records recovered (122,322+ field fixes)',
+      'Normalized 107,752 Standard Class item rows, stripped "$" from 14,442 Sales strings, deterministically reconstructed 128 "###??@@" scheduled rows from Shipping Mode, and restored canonical Category, Department, Product, and Customer Segment labels.',
+    impactMetric: '100% valid records kept (122,322+ fixes)',
   },
   {
-    id: 'Trap 3',
+    index: '03',
     title: 'Mixed Date-Format Trap (DD/MM/YYYY vs. MM/DD/YYYY)',
     severity: 'Structural',
     symptom:
@@ -59,36 +50,52 @@ const DATA_TRAPS: DataTrap[] = [
     impactMetric: 'Jan 2–12, 2018 date inversion prevented',
   },
   {
-    id: 'Trap 4',
+    index: '04',
     title: 'Synthetic Decoy Columns Rejected via Correlation Audit',
     severity: 'Critical',
-    symptom:
-      '4 tempting predictive/demographic fields appear pre-scored in the schema.',
-    rootCause:
-      'Zero-signal synthetic decoys injected to penalize blind feature inclusion.',
+    symptom: '4 tempting predictive/demographic fields appear pre-scored in the schema.',
+    rootCause: 'Zero-signal synthetic decoys injected to penalize blind feature inclusion.',
     remediation:
-      'Audited Pearson correlation against Late_delivery_risk: Delivery_Risk_Probability (r = -0.0022), Product_Market_Fit_Index (r = -0.0052), Customer_Lifetime_Value_Predicted (r = +0.0009), and Zodiac Sign (uniform 54.2%–55.3% late rate). Excluded 100% from rules engine.',
+      'Audited Pearson correlation against Late_delivery_risk: Delivery_Risk_Probability (r = -0.0022), Product_Market_Fit_Index (r = -0.0052), Customer_Lifetime_Value_Predicted (r = +0.0009), and Zodiac Sign (uniform 54.2%–55.3% late rate). Excluded 100% from dispatch rules.',
     impactMetric: '|r| <= 0.0052 (zero predictive validity)',
   },
   {
-    id: 'Trap 5',
+    index: '05',
     title: 'PII & High-Null Column Pruning',
     severity: 'Governance',
-    symptom:
-      'Masked PII columns plus 100%-null Product Description and 86.2%-null Order Zipcode.',
-    rootCause:
-      'Legacy export fields without analytical utility or compliance clearance.',
+    symptom: 'Masked PII columns plus 100%-null Product Description and 86.2%-null Order Zipcode.',
+    rootCause: 'Legacy export fields without analytical utility or compliance clearance.',
     remediation:
       'Pruned Customer Email, Password, Street, and Names alongside Product Description (100% null) and Order Zipcode (86.2% null) to enforce data minimization.',
-    impactMetric: 'Zero PII retained in BI or middleware',
+    impactMetric: 'Zero PII retained in BI or rules engine',
   },
 ];
 
 const DECOY_CORRELATIONS = [
-  { field: 'Delivery_Risk_Probability', stat: 'r = -0.0022', verdict: 'Rejected (Noise)' },
-  { field: 'Product_Market_Fit_Index', stat: 'r = -0.0052', verdict: 'Rejected (Noise)' },
-  { field: 'Customer_Lifetime_Value_Predicted', stat: 'r = +0.0009', verdict: 'Rejected (Noise)' },
-  { field: 'Zodiac Sign', stat: '54.2%–55.3% uniform late rate', verdict: 'Rejected (Uniform)' },
+  {
+    field: 'Delivery_Risk_Probability',
+    testType: 'Pearson r vs Late_delivery_risk',
+    stat: 'r = -0.0022',
+    verdict: 'Rejected (Noise)',
+  },
+  {
+    field: 'Product_Market_Fit_Index',
+    testType: 'Pearson r vs Late_delivery_risk',
+    stat: 'r = -0.0052',
+    verdict: 'Rejected (Noise)',
+  },
+  {
+    field: 'Customer_Lifetime_Value_Predicted',
+    testType: 'Pearson r vs Late_delivery_risk',
+    stat: 'r = +0.0009',
+    verdict: 'Rejected (Noise)',
+  },
+  {
+    field: 'Zodiac Sign',
+    testType: 'Group Late Rate Spread',
+    stat: '54.2%–55.3% flat',
+    verdict: 'Rejected (Uniform)',
+  },
 ];
 
 const ANALYTICAL_BOUNDARIES = [
@@ -141,7 +148,9 @@ const SAMPLE_DIRTY_CSV = `Order Id,Category Name,Market,Shipping Mode,Days for s
 1002,Fishing,Africa,standard class,###??@@,10,0.24,TRANSFER,$850.00,18/05/2017,0.12
 1003,Cleats,LATAM,First Class,1,9,0.08,PAYMENT,340.50,02/01/2018,0.44
 1004,Camping & Hiking,USCA,Second Class,2,18,0.20,TRANSFER,$410.00,22/11/2017,0.77
-1005,Women's Apparel,Pacific Asia,Standard Class,4,8,0.05,CASH,195.00,04/06/2017,0.31`;
+1005,Women's Apparel,Pacific Asia,Standard Class,4,8,0.05,CASH,195.00,04/06/2017,0.31
+1006,Cameras,Africa,Standard  Class,###??@@,16,0.22,TRANSFER,$980.00,29/09/2017,0.91
+1007,Cardio Equipment,Europe,Same Day,0,14,0.12,DEBIT,$450.00,08/01/2018,0.18`;
 
 function normalizeCategory(raw: string): SimulatorCategory {
   const lower = raw.toLowerCase();
@@ -322,177 +331,188 @@ export const HygieneAudit: React.FC = () => {
 
   const loadSampleSlice = () => {
     setUploadError(null);
-    setSliceAudit(parseSliceText('sample_dirty_slice.csv', SAMPLE_DIRTY_CSV));
+    setSliceAudit(parseSliceText('sample_dirty_slice_8rows.csv', SAMPLE_DIRTY_CSV));
   };
 
   return (
-    <div className="space-y-6">
-      <section className="bg-[#1E293B] border border-[#334155] rounded-xl p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div>
-            <h1 className="text-xl sm:text-2xl font-bold text-slate-100 tracking-tight text-balance">
-              Data Hygiene, Trap Audit &amp; Analytical Limitations
-            </h1>
-            <p className="text-sm text-slate-400 mt-1">
-              Forensic ETL governance across 180,519 order-item rows · 5 deliberate competition traps resolved · Explicit analytical boundaries documented.
-            </p>
-          </div>
-          <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-emerald-400 shrink-0">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>100% Valid Records Audited</span>
-          </div>
+    <div>
+      <section className="py-12 sm:py-16 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end border-b border-[#D8D2C5]">
+        <div className="lg:col-span-7">
+          <h1 className="font-editorial text-4xl sm:text-5xl lg:text-[54px] leading-[1.06] tracking-tight text-[#1F1E1C] text-balance">
+            How We Cleaned 180,519 Raw Rows Before Building a Single Chart
+          </h1>
+        </div>
+        <div className="lg:col-span-5">
+          <p className="text-base sm:text-[17px] leading-[1.6] text-[#57534E] max-w-[65ch]">
+            Every calculation rests on verified order-level deduplication, symbol recovery, locale
+            date repair, correlation screening against synthetic decoys, and strict PII minimization.
+          </p>
         </div>
       </section>
 
-      <section data-capture="hygiene-traps" className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-100">
-            5 Deliberate Data Traps Resolved
+      <section data-capture="hygiene-traps" className="py-12 border-b border-[#D8D2C5]">
+        <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-6 border-b border-[#D8D2C5]">
+          <h2 className="font-editorial text-3xl text-[#1F1E1C]">
+            Five Data Traps Resolved
           </h2>
-          <span className="text-xs text-slate-400">
-            TAF Accuracy &amp; MATRIX Responsible Data Use
+          <span className="text-xs font-mono tabular-nums text-[#2E5339] font-semibold">
+            100% Valid Records Audited
           </span>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="divide-y divide-[#D8D2C5]">
           {DATA_TRAPS.map((trap) => (
             <article
-              key={trap.id}
-              className="bg-[#1E293B] border border-[#334155] rounded-xl p-5 flex flex-col justify-between"
+              key={trap.index}
+              className="py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start"
             >
-              <div>
-                <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#334155]">
-                  <div className="flex items-center gap-2">
-                    <Database className="w-4 h-4 text-amber-400 shrink-0" />
-                    <h3 className="text-sm font-semibold text-slate-100">
-                      {trap.id}: {trap.title}
-                    </h3>
-                  </div>
+              <div className="lg:col-span-4 space-y-2">
+                <div className="flex items-baseline gap-3">
+                  <span className="font-editorial text-3xl text-[#C85A32]">{trap.index}</span>
                   <span
-                    className={`text-xs font-mono font-medium shrink-0 ${
+                    className={`text-xs font-mono font-semibold ${
                       trap.severity === 'Critical'
-                        ? 'text-rose-400'
+                        ? 'text-[#C85A32]'
                         : trap.severity === 'Structural'
-                        ? 'text-amber-400'
-                        : 'text-emerald-400'
+                        ? 'text-[#A66E29]'
+                        : 'text-[#2E5339]'
                     }`}
                   >
                     {trap.severity}
                   </span>
                 </div>
-
-                <dl className="mt-3 space-y-2 text-xs">
-                  <div>
-                    <dt className="text-slate-400 font-medium">Detected Anomaly</dt>
-                    <dd className="text-slate-200 mt-0.5">{trap.symptom}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-400 font-medium">Analytical Risk</dt>
-                    <dd className="text-slate-300 mt-0.5">{trap.rootCause}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-emerald-400 font-medium">Forensic Remediation</dt>
-                    <dd className="text-slate-200 mt-0.5 leading-relaxed">{trap.remediation}</dd>
-                  </div>
-                </dl>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-[#334155] flex items-center justify-between text-xs">
-                <span className="text-slate-400">Verified Outcome</span>
-                <span className="font-mono tabular-nums text-emerald-400 font-medium">
+                <h3 className="text-lg font-semibold text-[#1F1E1C] leading-snug">
+                  {trap.title}
+                </h3>
+                <div className="text-xs font-mono tabular-nums text-[#2E5339] font-medium pt-1">
                   {trap.impactMetric}
-                </span>
+                </div>
               </div>
+
+              <dl className="lg:col-span-8 space-y-3 text-sm max-w-[65ch]">
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#57534E]">
+                    Observed Anomaly
+                  </dt>
+                  <dd className="text-[#1F1E1C] mt-0.5 leading-relaxed">{trap.symptom}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#57534E]">
+                    Analytical Risk
+                  </dt>
+                  <dd className="text-[#57534E] mt-0.5 leading-relaxed">{trap.rootCause}</dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#2E5339]">
+                    Cleaning Action
+                  </dt>
+                  <dd className="text-[#1F1E1C] mt-0.5 leading-relaxed">{trap.remediation}</dd>
+                </div>
+              </dl>
             </article>
           ))}
-
-          <article className="bg-[#1E293B] border border-[#334155] rounded-xl p-5 flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#334155]">
-                <div className="flex items-center gap-2">
-                  <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
-                  <h3 className="text-sm font-semibold text-slate-100">
-                    Trap 4 Statistical Proof: Rejected Decoy Fields
-                  </h3>
-                </div>
-                <span className="text-xs font-mono text-rose-400">4 Fields Dropped</span>
-              </div>
-
-              <p className="text-xs text-slate-400 mt-3 leading-relaxed">
-                Empirical correlation tests against <span className="font-mono text-slate-300">Late_delivery_risk</span> confirm these synthetic schema columns carry zero predictive signal:
-              </p>
-
-              <div className="mt-3 divide-y divide-[#334155]/70">
-                {DECOY_CORRELATIONS.map((row) => (
-                  <div
-                    key={row.field}
-                    className="py-2 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <span className="font-mono text-slate-200 truncate">{row.field}</span>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span className="font-mono tabular-nums text-amber-400">{row.stat}</span>
-                      <span className="text-rose-400 font-medium">{row.verdict}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="mt-4 pt-3 border-t border-[#334155] text-xs text-slate-400">
-              All PCGE rules rely strictly on audited operational variables (Hour, Mode, Discount, Payment Type, Market, Category).
-            </div>
-          </article>
         </div>
       </section>
 
-      <section className="bg-[#1E293B] border border-[#334155] rounded-xl p-5">
-        <div className="flex items-center gap-2 pb-3 border-b border-[#334155]">
-          <FileWarning className="w-4 h-4 text-amber-400 shrink-0" />
-          <h2 className="text-base font-semibold text-slate-100">
-            Explicit Analytical Boundaries &amp; Competition Assumptions (7.5 Pts Rubric)
+      <section className="py-12 border-b border-[#D8D2C5] grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-4">
+          <h2 className="font-editorial text-3xl text-[#1F1E1C]">
+            Statistical Proof: Four Decoy Columns Rejected
           </h2>
+          <p className="text-sm text-[#57534E] mt-3 max-w-[65ch] leading-relaxed">
+            Empirical correlation checks against{' '}
+            <span className="font-mono text-[#1F1E1C]">Late_delivery_risk</span> confirm these four
+            fields carry zero predictive signal and were excluded completely from dispatch rules.
+          </p>
         </div>
-        <p className="text-xs text-slate-400 mt-3">
-          In strict compliance with YUKTA CaseQuest rules, no unsupported funnel conversion links or unverified carrier savings are fabricated. Projected financial outcomes ($750K–$1.25M) represent bounded scenario models constrained by the 4 boundaries below:
-        </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-4">
-          {ANALYTICAL_BOUNDARIES.map((b) => (
-            <div key={b.title} className="bg-[#0F172A] border border-[#334155] rounded-lg p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>{b.title}</span>
-              </div>
-              <p className="text-xs text-slate-300 mt-1.5 leading-relaxed">{b.detail}</p>
-            </div>
-          ))}
+        <div className="lg:col-span-8 overflow-x-auto border border-[#D8D2C5] rounded-[2px] bg-[#F8F6F1]">
+          <table className="w-full text-left border-collapse text-sm">
+            <thead>
+              <tr className="bg-[#EDE9DF] border-b border-[#D8D2C5] text-[11px] uppercase tracking-[0.08em] font-semibold text-[#57534E]">
+                <th className="py-3 px-4">Schema Column</th>
+                <th className="py-3 px-3">Audit Method</th>
+                <th className="py-3 px-3 text-right">Measured Signal</th>
+                <th className="py-3 px-4 text-right">Decision</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#D8D2C5]">
+              {DECOY_CORRELATIONS.map((row) => (
+                <tr key={row.field}>
+                  <td className="py-3.5 px-4 font-mono text-xs text-[#1F1E1C]">{row.field}</td>
+                  <td className="py-3.5 px-3 text-xs text-[#57534E]">{row.testType}</td>
+                  <td className="py-3.5 px-3 text-right font-mono tabular-nums text-xs text-[#A66E29] font-semibold">
+                    {row.stat}
+                  </td>
+                  <td className="py-3.5 px-4 text-right text-xs font-semibold text-[#C85A32]">
+                    {row.verdict}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </section>
 
-      <section className="bg-[#1E293B] border border-[#334155] rounded-xl p-5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#334155]">
+      <section className="py-12 border-b border-[#D8D2C5]">
+        <div className="pb-6">
+          <h2 className="font-editorial text-3xl text-[#1F1E1C]">
+            Explicit Analytical Boundaries
+          </h2>
+          <p className="text-sm text-[#57534E] mt-2 max-w-[65ch]">
+            No unsupported conversion claims or unverified carrier discounts are assumed. Bounded
+            scenario ranges ($750K–$1.25M) stay constrained by four dataset limits:
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 border border-[#D8D2C5] rounded-[2px] bg-[#EDE9DF]/50 divide-y md:divide-y-0 md:divide-x divide-[#D8D2C5]">
+          <div className="divide-y divide-[#D8D2C5]">
+            {ANALYTICAL_BOUNDARIES.slice(0, 2).map((b) => (
+              <div key={b.title} className="p-6">
+                <h3 className="text-base font-semibold text-[#1F1E1C]">{b.title}</h3>
+                <p className="text-sm text-[#57534E] mt-1.5 leading-relaxed max-w-[65ch]">
+                  {b.detail}
+                </p>
+              </div>
+            ))}
+          </div>
+          <div className="divide-y divide-[#D8D2C5]">
+            {ANALYTICAL_BOUNDARIES.slice(2, 4).map((b) => (
+              <div key={b.title} className="p-6">
+                <h3 className="text-base font-semibold text-[#1F1E1C]">{b.title}</h3>
+                <p className="text-sm text-[#57534E] mt-1.5 leading-relaxed max-w-[65ch]">
+                  {b.detail}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="pt-12">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-6 border-b border-[#D8D2C5]">
           <div>
-            <h2 className="text-base font-semibold text-slate-100">
-              Live Forensic Slice Validator (CSV / JSON)
+            <h2 className="font-editorial text-3xl text-[#1F1E1C]">
+              Live 8-Row Dirty Slice Validator
             </h2>
-            <p className="text-xs text-slate-400 mt-1">
-              Upload a CSV or JSON order slice (up to 200 rows) to test automatic trap detection and PCGE Guardrail evaluation in real time.
+            <p className="text-sm text-[#57534E] mt-1.5 max-w-[65ch]">
+              Test automatic trap detection and pre-dispatch rule evaluation on an 8-row sample or
+              your own CSV/JSON slice (up to 200 rows).
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={loadSampleSlice}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#0F172A] border border-[#334155] text-slate-200 rounded-lg hover:border-emerald-500/60 transition-colors cursor-pointer whitespace-nowrap"
+              className="px-4 py-2 text-xs font-medium bg-[#EDE9DF] border border-[#D8D2C5] text-[#1F1E1C] rounded-[2px] hover:border-[#C85A32] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-              Load Sample Dirty Slice (6 Rows)
+              Inspect 8-row dirty sample
             </button>
 
-            <label className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-emerald-500 text-slate-950 rounded-lg hover:bg-emerald-400 transition-colors cursor-pointer whitespace-nowrap">
+            <label className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#C85A32] text-[#F8F6F1] rounded-[2px] hover:bg-[#B04C27] transition-colors cursor-pointer whitespace-nowrap">
               <Upload className="w-3.5 h-3.5" />
-              Upload Custom CSV/JSON Slice
+              Upload CSV or JSON slice
               <input
                 type="file"
                 accept=".csv,.json"
@@ -505,7 +525,7 @@ export const HygieneAudit: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setSliceAudit(null)}
-                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-medium text-[#57534E] hover:text-[#C85A32] transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Clear
@@ -515,78 +535,87 @@ export const HygieneAudit: React.FC = () => {
         </div>
 
         {uploadError && (
-          <div className="mt-4 bg-rose-500/10 border border-rose-500/40 rounded-lg p-3 text-xs text-rose-300">
+          <div className="mt-4 bg-[#EDE9DF] border border-[#C85A32] rounded-[2px] p-3 text-xs text-[#C85A32]">
             {uploadError}
           </div>
         )}
 
         {!sliceAudit ? (
-          <div className="mt-4 bg-[#0F172A] border border-[#334155] rounded-lg p-6 text-center">
-            <p className="text-sm text-slate-300 font-medium">
-              No custom slice loaded yet
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              Click &ldquo;Load Sample Dirty Slice&rdquo; to inspect how PCGE catches duplicate Order IDs, corrupted Shipping Modes, &ldquo;$&rdquo; strings, &ldquo;###??@@&rdquo; placeholders, and synthetic decoys.
+          <div className="mt-6 bg-[#EDE9DF]/50 border border-[#D8D2C5] rounded-[2px] p-8 text-center">
+            <p className="text-sm text-[#1F1E1C] font-medium">No slice loaded yet</p>
+            <p className="text-xs text-[#57534E] mt-1.5">
+              Click &ldquo;Inspect 8-row dirty sample&rdquo; to inspect how duplicate Order IDs,
+              corrupted Shipping Modes, &ldquo;$&rdquo; prefixes, &ldquo;###??@@&rdquo; placeholders,
+              and decoy fields are flagged and routed.
             </p>
           </div>
         ) : (
-          <div className="mt-4 space-y-4">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-[#0F172A] border border-[#334155] rounded-lg p-3">
-                <div className="text-xs text-slate-400">Loaded File</div>
-                <div className="text-sm font-mono text-slate-100 mt-0.5 truncate">
+          <div className="mt-6 space-y-6">
+            <div className="grid grid-cols-2 sm:grid-cols-4 border border-[#D8D2C5] rounded-[2px] bg-[#F8F6F1] divide-y sm:divide-y-0 sm:divide-x divide-[#D8D2C5]">
+              <div className="p-4">
+                <div className="text-[11px] uppercase tracking-[0.08em] text-[#57534E]">
+                  Loaded File
+                </div>
+                <div className="text-sm font-mono text-[#1F1E1C] mt-1 truncate">
                   {sliceAudit.fileName}
                 </div>
               </div>
-              <div className="bg-[#0F172A] border border-[#334155] rounded-lg p-3">
-                <div className="text-xs text-slate-400">Raw Rows Parsed</div>
-                <div className="text-lg font-mono tabular-nums font-bold text-slate-100 mt-0.5">
+              <div className="p-4">
+                <div className="text-[11px] uppercase tracking-[0.08em] text-[#57534E]">
+                  Raw Rows Parsed
+                </div>
+                <div className="text-xl font-mono tabular-nums font-semibold text-[#1F1E1C] mt-1">
                   {sliceAudit.rawRowCount}
                 </div>
               </div>
-              <div className="bg-[#0F172A] border border-[#334155] rounded-lg p-3">
-                <div className="text-xs text-slate-400">Deduplicated Orders</div>
-                <div className="text-lg font-mono tabular-nums font-bold text-emerald-400 mt-0.5">
+              <div className="p-4">
+                <div className="text-[11px] uppercase tracking-[0.08em] text-[#57534E]">
+                  Deduplicated Orders
+                </div>
+                <div className="text-xl font-mono tabular-nums font-semibold text-[#2E5339] mt-1">
                   {sliceAudit.uniqueOrderCount}
                 </div>
               </div>
-              <div className="bg-[#0F172A] border border-[#334155] rounded-lg p-3">
-                <div className="text-xs text-slate-400">Data Traps Flagged</div>
-                <div className="text-lg font-mono tabular-nums font-bold text-amber-400 mt-0.5">
+              <div className="p-4">
+                <div className="text-[11px] uppercase tracking-[0.08em] text-[#57534E]">
+                  Traps Flagged
+                </div>
+                <div className="text-xl font-mono tabular-nums font-semibold text-[#C85A32] mt-1">
                   {sliceAudit.trapsFlaggedCount}
                 </div>
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto border border-[#D8D2C5] rounded-[2px] bg-[#F8F6F1]">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-[#334155] text-slate-400">
-                    <th className="py-2 pr-3">Order Id</th>
-                    <th className="py-2 px-2">Normalized Context</th>
-                    <th className="py-2 px-2 text-right">Value</th>
-                    <th className="py-2 px-3">Traps Auto-Resolved</th>
-                    <th className="py-2 pl-3">PCGE Guardrail Output</th>
+                  <tr className="bg-[#EDE9DF] border-b border-[#D8D2C5] text-[11px] uppercase tracking-[0.08em] font-semibold text-[#57534E]">
+                    <th className="py-3 px-4">Order Id</th>
+                    <th className="py-3 px-3">Normalized Context</th>
+                    <th className="py-3 px-3 text-right">Value</th>
+                    <th className="py-3 px-3">Traps Detected</th>
+                    <th className="py-3 px-4">Guardrail Output</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#334155]/60">
+                <tbody className="divide-y divide-[#D8D2C5]">
                   {sliceAudit.rows.map((r, idx) => (
-                    <tr key={`${r.orderId}-${idx}`} className="hover:bg-[#0F172A]/60">
-                      <td className="py-2.5 pr-3 font-mono tabular-nums text-slate-200">
+                    <tr key={`${r.orderId}-${idx}`} className="hover:bg-[#EDE9DF]/60">
+                      <td className="py-3 px-4 font-mono tabular-nums text-[#1F1E1C] font-medium">
                         {r.orderId}
                       </td>
-                      <td className="py-2.5 px-2 text-slate-300">
-                        {r.category} · {r.market} · {r.shippingMode} ({String(r.orderHour).padStart(2, '0')}:00) · {r.paymentMethod}
+                      <td className="py-3 px-3 text-[#57534E]">
+                        {r.category} · {r.market} · {r.shippingMode} (
+                        {String(r.orderHour).padStart(2, '0')}:00) · {r.paymentMethod}
                       </td>
-                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-200">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-[#1F1E1C]">
                         ${r.orderValue.toFixed(0)}
                       </td>
-                      <td className="py-2.5 px-3 text-amber-400">
+                      <td className="py-3 px-3 text-[#A66E29]">
                         {r.trapsDetected.length > 0
                           ? r.trapsDetected.join(' · ')
                           : 'Clean Row'}
                       </td>
-                      <td className="py-2.5 pl-3 font-mono text-emerald-400">
+                      <td className="py-3 px-4 font-mono text-[#2E5339]">
                         {r.guardrailActions.join(' | ')}
                       </td>
                     </tr>

@@ -41,7 +41,7 @@ export interface SimulationOutcome {
     netMarginPct: number;
     netMarginDollar: number;
     operationalAction: string;
-    riskStatus: 'CRITICAL BREACH' | 'ELEVATED RISK' | 'FRAUD EXPOSURE' | 'NOMINAL';
+    riskStatus: 'CRITICAL BREACH' | 'WATCH STATUS' | 'FRAUD EXPOSURE' | 'NOMINAL';
   };
   pcge: {
     slaBreachRiskPct: number;
@@ -93,7 +93,7 @@ export function runPcgeSimulation(input: SimulatorInput): SimulationOutcome {
   } else if (legacySlaRiskPct >= 75) {
     legacyStatus = 'CRITICAL BREACH';
   } else if (legacySlaRiskPct >= 45 || legacyNetMarginPct < 3) {
-    legacyStatus = 'ELEVATED RISK';
+    legacyStatus = 'WATCH STATUS';
   }
 
   const triggeredRules: TriggeredRule[] = [];

@@ -1,21 +1,22 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-editorial: 'Instrument Serif', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
   html {
     font-family: var(--font-sans);
-    background-color: #0F172A;
-    color: #F1F5F9;
+    font-size: 16px;
+    line-height: 1.6;
+    background-color: #F8F6F1;
+    color: #1F1E1C;
   }
 
-  h1, h2, h3, h4, .font-display {
-    font-family: var(--font-display);
+  .font-editorial {
+    font-family: var(--font-editorial);
   }
 
   .font-mono {
@@ -32,14 +33,13 @@
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #0F172A;
+  background: #F8F6F1;
 }
 ::-webkit-scrollbar-thumb {
-  background: #334155;
-  border-radius: 4px;
+  background: #D8D2C5;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
+  background: #B8B0A0;
 }
 
 @media (prefers-reduced-motion: reduce) {
