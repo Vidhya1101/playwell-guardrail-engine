@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
-    "build": "node public/submission_deliverables/generate_pdf.mjs && vite build",
+    "build": "vite build",
     "generate:deck": "node public/submission_deliverables/generate_deck.mjs",
     "generate:pdf": "node public/submission_deliverables/generate_pdf.mjs",
     "preview": "vite preview",

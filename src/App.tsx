@@ -1,38 +1,20 @@
-import { useRef, useState } from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import { useState } from 'react';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
 import { GuardrailSimulator } from './components/GuardrailSimulator';
 import { HygieneAudit } from './components/HygieneAudit';
-import { ExecutiveDeck } from './components/ExecutiveDeck';
-import { exportSubmissionPdf } from './utils/exportPdf';
 
-type WorkspaceId = 'bi' | 'simulator' | 'audit' | 'deck';
+type WorkspaceId = 'bi' | 'simulator' | 'audit';
 
 const WORKSPACES: { id: WorkspaceId; label: string; rubricNote: string }[] = [
   { id: 'bi', label: 'Fulfilment BI', rubricNote: 'TAF 50 Pts · Executive BI Dashboard' },
   { id: 'simulator', label: 'Guardrail Simulator', rubricNote: 'MATRIX MVP · Live Decision Engine' },
   { id: 'audit', label: 'Hygiene Audit', rubricNote: 'TAF & MATRIX · 5 Traps & Boundaries' },
-  { id: 'deck', label: 'Executive Deck', rubricNote: 'MATRIX Deliverable · 8-Slide Deck & Q&A' },
 ];
 
 export default function App() {
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>('bi');
-  const [isExportingPdf, setIsExportingPdf] = useState(false);
-  const captureRootRef = useRef<HTMLDivElement | null>(null);
 
   const activeMeta = WORKSPACES.find((w) => w.id === activeWorkspace)!;
-
-  const handleDownloadPdf = async () => {
-    if (isExportingPdf) return;
-    setIsExportingPdf(true);
-    try {
-      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      await exportSubmissionPdf(captureRootRef.current);
-    } finally {
-      setIsExportingPdf(false);
-    }
-  };
 
   return (
     <div className="min-h-screen bg-[#0F172A] text-slate-100 flex flex-col">
@@ -70,34 +52,17 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadPdf}
-              disabled={isExportingPdf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#1E293B] border border-[#334155] text-slate-100 rounded-lg hover:border-emerald-500/60 hover:text-white disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {isExportingPdf ? (
-                <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                  Building .PDF...
-                </>
-              ) : (
-                <>
-                  <Download className="w-3.5 h-3.5 text-emerald-400" />
-                  Download .PDF
-                </>
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() =>
-                setActiveWorkspace(activeWorkspace === 'simulator' ? 'deck' : 'simulator')
-              }
-              className="hidden sm:inline-flex px-4 py-2 text-xs font-semibold bg-emerald-500 text-slate-950 rounded-lg hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              {activeWorkspace === 'simulator' ? 'Open Deck' : 'Run Simulator'}
-            </button>
+            {activeWorkspace !== 'simulator' ? (
+              <button
+                type="button"
+                onClick={() => setActiveWorkspace('simulator')}
+                className="hidden sm:inline-flex px-4 py-2 text-xs font-semibold bg-emerald-500 text-slate-950 rounded-lg hover:bg-emerald-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Run Simulator
+              </button>
+            ) : (
+              <div className="hidden sm:block w-[118px] shrink-0" aria-hidden="true" />
+            )}
           </div>
         </div>
 
@@ -142,35 +107,7 @@ export default function App() {
         {activeWorkspace === 'bi' && <ExecutiveDashboard />}
         {activeWorkspace === 'simulator' && <GuardrailSimulator />}
         {activeWorkspace === 'audit' && <HygieneAudit />}
-        {activeWorkspace === 'deck' && (
-          <ExecutiveDeck
-            onDownloadPdf={handleDownloadPdf}
-            isExportingPdf={isExportingPdf}
-          />
-        )}
       </main>
-
-      {isExportingPdf && (
-        <div
-          ref={captureRootRef}
-          aria-hidden="true"
-          style={{
-            position: 'fixed',
-            left: '-12000px',
-            top: 0,
-            width: '1360px',
-            pointerEvents: 'none',
-            zIndex: -1,
-            backgroundColor: '#0F172A',
-          }}
-        >
-          <div className="space-y-8 p-4">
-            <ExecutiveDashboard disableChartAnimations />
-            <GuardrailSimulator />
-            <HygieneAudit />
-          </div>
-        </div>
-      )}
 
       <footer className="border-t border-[#334155] bg-[#0F172A]">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400">
